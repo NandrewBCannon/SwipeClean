@@ -1,8 +1,8 @@
 # SwipeClean
 
 Swipe left to bin a photo or video, swipe right to keep it. Tap a card to open it full-size.
-When you're ready, tap the red **Bin** button at the top. Android asks you to confirm, then moves
-those items to the system bin. You can restore them from your gallery's bin for about 30 days.
+When you're ready, tap the red **Bin** button at the top and choose **Delete permanently** (frees space now)
+or **Move to bin** (restorable for ~30 days). **Empty bin** permanently deletes everything already
 Items you keep won't show up again.
 
 Requires Android 11 or newer.

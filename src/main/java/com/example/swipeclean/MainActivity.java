@@ -2,6 +2,8 @@ package com.example.swipeclean;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ContentResolver;
 import android.app.PendingIntent;
 import android.content.ContentUris;
 import android.content.Intent;
@@ -54,6 +56,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_PERM = 1;
     private static final int REQ_TRASH = 2;
+    private static final int REQ_DELETE = 3;
     private static final String PREF_KEPT = "kept_ids";
 
     private static final int BG = Color.rgb(18, 18, 22);
@@ -95,7 +98,7 @@ public class MainActivity extends Activity {
     private FrameLayout card;
     private ImageView image;
     private TextView info, status, badge, stamp, message;
-    private Button binNowBtn, undoBtn, deleteBtn, keepBtn, actionBtn;
+    private Button emptyBinBtn, binNowBtn, undoBtn, deleteBtn, keepBtn, actionBtn;
 
     // ---------------------------------------------------------------- lifecycle
 
@@ -380,8 +383,25 @@ public class MainActivity extends Activity {
 
     private void binNow() {
         if (binned.isEmpty()) return;
-        List<Uri> uris = new ArrayList<>();
-        for (Item b : binned) uris.add(b.uri);
+        long bytes = 0;
+        for (Item b : binned) bytes += b.size;
+        String size = Formatter.formatShortFileSize(this, bytes);
+        new AlertDialog.Builder(this)
+                .setTitle(binned.size() + " item(s), " + size)
+                .setItems(new CharSequence[]{
+                        "Delete permanently (frees " + size + " now)",
+                        "Move to bin (restorable for 30 days, space freed later)"
+                }, (d, which) -> {
+                    List<Uri> uris = new ArrayList<>();
+                    for (Item b : binned) uris.add(b.uri);
+                    if (which == 0) requestDelete(uris);
+                    else requestTrash(uris);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void requestTrash(List<Uri> uris) {
         try {
             PendingIntent pi = MediaStore.createTrashRequest(getContentResolver(), uris, true);
             startIntentSenderForResult(pi.getIntentSender(), REQ_TRASH, null, 0, 0, 0);
@@ -390,16 +410,68 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void requestDelete(List<Uri> uris) {
+        try {
+            PendingIntent pi = MediaStore.createDeleteRequest(getContentResolver(), uris);
+            startIntentSenderForResult(pi.getIntentSender(), REQ_DELETE, null, 0, 0, 0);
+        } catch (IntentSender.SendIntentException | RuntimeException e) {
+            Toast.makeText(this, "Couldn't delete items: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Permanently deletes photos/videos already sitting in the Android bin, freeing their space. */
+    private void emptyBin() {
+        exec.execute(() -> {
+            List<Uri> uris = new ArrayList<>();
+            long total = 0;
+            Bundle args = new Bundle();
+            args.putString(ContentResolver.QUERY_ARG_SQL_SELECTION,
+                    MediaStore.Files.FileColumns.MEDIA_TYPE + " IN ("
+                            + MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE + ","
+                            + MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO + ")");
+            args.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY);
+            String[] cols = {MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE,
+                    MediaStore.MediaColumns.SIZE};
+            try (Cursor c = getContentResolver().query(MediaStore.Files.getContentUri("external"), cols, args, null)) {
+                if (c != null) {
+                    while (c.moveToNext()) {
+                        boolean video = c.getInt(1) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO;
+                        uris.add(ContentUris.withAppendedId(video
+                                ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                : MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)));
+                        total += c.getLong(2);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            final long bytes = total;
+            main.post(() -> {
+                if (uris.isEmpty()) {
+                    Toast.makeText(this, "The bin is already empty.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("Empty the bin?")
+                        .setMessage(uris.size() + " photo(s)/video(s) in the bin will be deleted forever, freeing "
+                                + Formatter.formatShortFileSize(this, bytes) + ".")
+                        .setPositiveButton("Delete forever", (d, w) -> requestDelete(uris))
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            });
+        });
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_TRASH) return;
+        if (requestCode != REQ_TRASH && requestCode != REQ_DELETE) return;
         if (resultCode == RESULT_OK) {
-            Toast.makeText(this, "Moved " + binned.size() + " item(s) to the bin. "
-                    + "You can restore them from your gallery's bin for about 30 days.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, requestCode == REQ_DELETE
+                    ? "Deleted permanently. Storage freed."
+                    : "Moved to the bin. Use \"Empty bin\" to free the space now.", Toast.LENGTH_LONG).show();
             loadMedia();
         } else {
-            Toast.makeText(this, "Nothing was binned.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Nothing was changed.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -471,6 +543,13 @@ public class MainActivity extends Activity {
         binNowBtn = makeButton("Bin", RED);
         binNowBtn.setTextSize(14);
         binNowBtn.setOnClickListener(v -> binNow());
+        emptyBinBtn = makeButton("Empty bin", GREY);
+        emptyBinBtn.setTextSize(14);
+        emptyBinBtn.setOnClickListener(v -> emptyBin());
+        LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ebLp.rightMargin = dp(8);
+        top.addView(emptyBinBtn, ebLp);
         top.addView(binNowBtn);
         root.addView(top);
 
