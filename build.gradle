@@ -6,12 +6,28 @@ android {
     namespace 'com.example.swipeclean'
     compileSdk 35
 
+    // One fixed key so new builds install as updates over old ones.
+    signingConfigs {
+        swipeclean {
+            storeFile file('signing.keystore')
+            storePassword 'swipeclean'
+            keyAlias 'swipeclean'
+            keyPassword 'swipeclean'
+        }
+    }
+
     defaultConfig {
         applicationId 'com.example.swipeclean'
         minSdk 30          // Android 11+ (needed for the system "move to bin" dialog)
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.swipeclean
+        }
     }
 
     compileOptions {
