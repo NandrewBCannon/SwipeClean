@@ -64,11 +64,18 @@ public class MainActivity extends Activity {
     private static final int REQ_DELETE = 3;
     private static final String PREF_KEPT = "kept_ids";
 
-    private static final int BG = Color.rgb(18, 18, 22);
-    private static final int CARD_BG = Color.rgb(38, 38, 46);
-    private static final int RED = Color.rgb(235, 72, 72);
-    private static final int GREEN = Color.rgb(60, 190, 110);
-    private static final int GREY = Color.rgb(90, 90, 104);
+    private static final int BG_TOP = Color.rgb(24, 21, 46);
+    private static final int BG_BOTTOM = Color.rgb(11, 11, 20);
+    private static final int CARD_BG = Color.rgb(30, 28, 48);
+    private static final int SURFACE = Color.rgb(36, 34, 58);
+    private static final int OUTLINE = Color.rgb(62, 59, 92);
+    private static final int RED = Color.rgb(255, 92, 108);
+    private static final int GREEN = Color.rgb(45, 215, 127);
+    private static final int ACCENT = Color.rgb(123, 97, 255);
+    private static final int GREY = Color.rgb(156, 154, 184);
+    private static final int TEXT = Color.rgb(244, 243, 255);
+
+    private Typeface fontMedium, fontBold, fontXBold;
 
     static class Item {
         long id;
@@ -121,6 +128,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("swipeclean", MODE_PRIVATE);
         kept.addAll(prefs.getStringSet(PREF_KEPT, new HashSet<String>()));
+        loadFonts();
         buildUi();
         if (hasMediaPermission()) {
             loadMedia();
@@ -365,8 +373,7 @@ public class MainActivity extends Activity {
         if (player != null) {
             try { player.pause(); } catch (Exception ignored) { }
         }
-        stamp.setText(keep ? "KEEP" : "BIN");
-        stamp.setTextColor(keep ? GREEN : RED);
+        setStamp(keep);
         stamp.setAlpha(1f);
         float target = (keep ? 1 : -1) * cardHost.getWidth() * 1.4f;
         card.animate().translationX(target).rotation(keep ? 18 : -18).alpha(0.6f)
@@ -525,6 +532,18 @@ public class MainActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    private void loadFonts() {
+        try {
+            fontMedium = Typeface.createFromAsset(getAssets(), "fonts/jakarta_medium.ttf");
+            fontBold = Typeface.createFromAsset(getAssets(), "fonts/jakarta_bold.ttf");
+            fontXBold = Typeface.createFromAsset(getAssets(), "fonts/jakarta_extrabold.ttf");
+        } catch (RuntimeException e) {
+            fontMedium = Typeface.DEFAULT;
+            fontBold = Typeface.DEFAULT_BOLD;
+            fontXBold = Typeface.DEFAULT_BOLD;
+        }
+    }
+
     private GradientDrawable rounded(int color, float radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
@@ -532,71 +551,128 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    private GradientDrawable outlined(int fill, int stroke, float radiusDp) {
+        GradientDrawable g = rounded(fill, radiusDp);
+        g.setStroke(dp(1.5f), stroke);
+        return g;
+    }
+
+    private TextView label(String text, Typeface font, float size, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTypeface(font);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setIncludeFontPadding(false);
+        return t;
+    }
+
     private Button makeButton(String text, int color) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(16);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setBackground(rounded(color, 28));
+        b.setTextSize(14);
+        b.setTypeface(fontBold);
+        b.setLetterSpacing(0.01f);
+        b.setBackground(rounded(color, 22));
+        b.setStateListAnimator(null);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
         b.setPadding(dp(16), dp(10), dp(16), dp(10));
         return b;
+    }
+
+    /** Big round action button (Bin / Undo / Keep). */
+    private Button circleButton(String symbol, int symbolColor, float sizeSp) {
+        Button b = new Button(this);
+        b.setText(symbol);
+        b.setTextColor(symbolColor);
+        b.setTextSize(sizeSp);
+        b.setTypeface(fontBold);
+        b.setIncludeFontPadding(false);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(SURFACE);
+        g.setStroke(dp(2), Color.argb(90, Color.red(symbolColor), Color.green(symbolColor), Color.blue(symbolColor)));
+        b.setBackground(g);
+        b.setElevation(dp(4));
+        return b;
+    }
+
+    private void setStamp(boolean keep) {
+        int c = keep ? GREEN : RED;
+        stamp.setText(keep ? "KEEP" : "BIN");
+        stamp.setTextColor(c);
+        stamp.setBackground(outlined(Color.argb(60, 0, 0, 0), c, 14));
+        stamp.setRotation(keep ? -12 : 12);
     }
 
     private void buildUi() {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{BG_TOP, BG_BOTTOM}));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-            v.setPadding(bars.left + dp(16), bars.top + dp(12), bars.right + dp(16), bars.bottom + dp(16));
+            v.setPadding(bars.left + dp(18), bars.top + dp(14), bars.right + dp(18), bars.bottom + dp(18));
             return insets;
         });
 
-        // Top bar
+        // ---- Header: icon + title + status, then action pills
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setBackground(rounded(ACCENT, 12));
+        logo.setClipToOutline(true);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        logoLp.rightMargin = dp(12);
+        top.addView(logo, logoLp);
+
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("SwipeClean");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(22);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        status = new TextView(this);
-        status.setTextColor(Color.rgb(170, 170, 185));
-        status.setTextSize(14);
+        TextView title = label("SwipeClean", fontXBold, 22, TEXT);
+        title.setLetterSpacing(-0.01f);
+        status = label("", fontMedium, 13, GREY);
+        status.setPadding(0, dp(4), 0, 0);
         titles.addView(title);
         titles.addView(status);
         top.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        binNowBtn = makeButton("Bin", RED);
-        binNowBtn.setTextSize(14);
-        binNowBtn.setOnClickListener(v -> binNow());
-        emptyBinBtn = makeButton("Empty bin", GREY);
-        emptyBinBtn.setTextSize(14);
+
+        emptyBinBtn = makeButton("Empty bin", Color.TRANSPARENT);
+        emptyBinBtn.setBackground(outlined(Color.TRANSPARENT, OUTLINE, 22));
+        emptyBinBtn.setTextColor(GREY);
         emptyBinBtn.setOnClickListener(v -> emptyBin());
         LinearLayout.LayoutParams ebLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ebLp.rightMargin = dp(8);
         top.addView(emptyBinBtn, ebLp);
+        binNowBtn = makeButton("Bin", RED);
+        binNowBtn.setOnClickListener(v -> binNow());
         top.addView(binNowBtn);
         root.addView(top);
 
-        // Card area
+        // ---- Card area
         cardHost = new FrameLayout(this);
         cardHost.setClipChildren(false);
         LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        hostLp.topMargin = dp(16);
-        hostLp.bottomMargin = dp(16);
+        hostLp.topMargin = dp(18);
+        hostLp.bottomMargin = dp(20);
         root.addView(cardHost, hostLp);
 
         card = new FrameLayout(this);
-        card.setBackground(rounded(CARD_BG, 24));
+        card.setBackground(outlined(CARD_BG, Color.argb(40, 255, 255, 255), 28));
         card.setClipToOutline(true);
-        card.setElevation(dp(6));
+        card.setElevation(dp(10));
         cardHost.addView(card, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -637,19 +713,17 @@ public class MainActivity extends Activity {
         card.addView(videoView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        info = new TextView(this);
-        info.setTextColor(Color.WHITE);
-        info.setTextSize(14);
-        info.setPadding(dp(16), dp(12), dp(16), dp(14));
-        info.setBackgroundColor(Color.argb(150, 0, 0, 0));
+        info = label("", fontBold, 15, Color.WHITE);
+        info.setLineSpacing(dp(4), 1f);
+        info.setPadding(dp(20), dp(40), dp(20), dp(20));
+        info.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Color.argb(210, 8, 8, 16), Color.argb(0, 8, 8, 16)}));
         card.addView(info, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
-        muteBtn = new TextView(this);
-        muteBtn.setText("🔇");
-        muteBtn.setTextSize(20);
-        muteBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        muteBtn.setBackground(rounded(Color.argb(170, 0, 0, 0), 18));
+        muteBtn = label("🔇", fontMedium, 18, Color.WHITE);
+        muteBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        muteBtn.setBackground(rounded(Color.argb(150, 8, 8, 16), 20));
         muteBtn.setVisibility(View.GONE);
         muteBtn.setOnClickListener(v -> {
             muted = !muted;
@@ -661,39 +735,40 @@ public class MainActivity extends Activity {
         });
         FrameLayout.LayoutParams muteLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        muteLp.setMargins(dp(12), dp(12), dp(12), dp(12));
+        muteLp.setMargins(dp(14), dp(14), dp(14), dp(14));
         card.addView(muteBtn, muteLp);
 
-        badge = new TextView(this);
-        badge.setTextColor(Color.WHITE);
-        badge.setTextSize(14);
-        badge.setTypeface(Typeface.DEFAULT_BOLD);
-        badge.setPadding(dp(12), dp(6), dp(12), dp(6));
-        badge.setBackground(rounded(Color.argb(170, 0, 0, 0), 14));
+        badge = label("", fontBold, 13, Color.WHITE);
+        badge.setPadding(dp(12), dp(8), dp(12), dp(8));
+        badge.setBackground(rounded(Color.argb(150, 8, 8, 16), 20));
         FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        badgeLp.setMargins(dp(12), dp(12), dp(12), dp(12));
+        badgeLp.setMargins(dp(14), dp(14), dp(14), dp(14));
         card.addView(badge, badgeLp);
 
-        stamp = new TextView(this);
-        stamp.setTextSize(44);
-        stamp.setTypeface(Typeface.DEFAULT_BOLD);
+        stamp = label("", fontXBold, 36, GREEN);
+        stamp.setLetterSpacing(0.08f);
+        stamp.setPadding(dp(18), dp(8), dp(18), dp(10));
         stamp.setAlpha(0f);
-        stamp.setShadowLayer(12, 0, 0, Color.BLACK);
         card.addView(stamp, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Message panel (loading / done / permission)
+        // ---- Message panel (loading / done / permission)
         LinearLayout msgBox = new LinearLayout(this);
         msgBox.setOrientation(LinearLayout.VERTICAL);
         msgBox.setGravity(Gravity.CENTER);
-        message = new TextView(this);
-        message.setTextColor(Color.WHITE);
-        message.setTextSize(18);
+        ImageView msgLogo = new ImageView(this);
+        msgLogo.setImageResource(R.mipmap.ic_launcher);
+        msgLogo.setBackground(rounded(ACCENT, 28));
+        msgLogo.setClipToOutline(true);
+        msgBox.addView(msgLogo, new LinearLayout.LayoutParams(dp(96), dp(96)));
+        message = label("", fontBold, 18, TEXT);
         message.setGravity(Gravity.CENTER);
-        message.setPadding(dp(24), dp(24), dp(24), dp(24));
+        message.setLineSpacing(dp(4), 1f);
+        message.setPadding(dp(28), dp(24), dp(28), dp(24));
         msgBox.addView(message);
-        actionBtn = makeButton("", GREY);
+        actionBtn = makeButton("", ACCENT);
+        actionBtn.setPadding(dp(22), dp(12), dp(22), dp(12));
         actionBtn.setVisibility(View.GONE);
         msgBox.addView(actionBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -702,27 +777,36 @@ public class MainActivity extends Activity {
 
         attachSwipe();
 
-        // Bottom buttons
+        // ---- Bottom: round Bin / Undo / Keep buttons with captions
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
         bottom.setGravity(Gravity.CENTER);
-        deleteBtn = makeButton("✕  Bin", RED);
-        undoBtn = makeButton("↶", GREY);
-        keepBtn = makeButton("Keep  ✓", GREEN);
+        deleteBtn = circleButton("✕", RED, 26);
+        undoBtn = circleButton("↶", GREY, 22);
+        keepBtn = circleButton("✓", GREEN, 28);
         deleteBtn.setOnClickListener(v -> fling(false));
         undoBtn.setOnClickListener(v -> undo());
         keepBtn.setOnClickListener(v -> fling(true));
-        LinearLayout.LayoutParams side = new LinearLayout.LayoutParams(0, dp(56), 1f);
-        LinearLayout.LayoutParams mid = new LinearLayout.LayoutParams(dp(64), dp(56));
-        mid.leftMargin = dp(12);
-        mid.rightMargin = dp(12);
-        bottom.addView(deleteBtn, side);
-        bottom.addView(undoBtn, mid);
-        bottom.addView(keepBtn, new LinearLayout.LayoutParams(0, dp(56), 1f));
+        bottom.addView(withCaption(deleteBtn, "Bin", 70));
+        bottom.addView(withCaption(undoBtn, "Undo", 54));
+        bottom.addView(withCaption(keepBtn, "Keep", 70));
         root.addView(bottom);
 
         setContentView(root);
         updateStatus();
+    }
+
+    private View withCaption(Button button, String caption, int sizeDp) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setClipChildren(false);
+        col.setPadding(dp(14), dp(4), dp(14), 0);
+        col.addView(button, new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
+        TextView t = label(caption, fontMedium, 12, GREY);
+        t.setPadding(0, dp(8), 0, 0);
+        col.addView(t);
+        return col;
     }
 
     private void attachSwipe() {
@@ -743,8 +827,7 @@ public class MainActivity extends Activity {
                         float dx = e.getRawX() - downX;
                         v.setTranslationX(dx);
                         v.setRotation(dx / 25f);
-                        stamp.setText(dx > 0 ? "KEEP" : "BIN");
-                        stamp.setTextColor(dx > 0 ? GREEN : RED);
+                        setStamp(dx > 0);
                         stamp.setAlpha(Math.min(1f, Math.abs(dx) / threshold));
                         return true;
                     }
