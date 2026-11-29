@@ -12,6 +12,9 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
+import android.media.MediaPlayer;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -27,6 +30,8 @@ import android.util.Size;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.Surface;
+import android.view.TextureView;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -89,6 +94,15 @@ public class MainActivity extends Activity {
     private boolean animating = false;
     private boolean loading = false;
 
+    // Video playback
+    private TextureView videoView;
+    private Surface videoSurface;
+    private MediaPlayer player;
+    private Uri pendingVideo;
+    private int videoToken = 0;
+    private boolean muted = true;
+    private TextView muteBtn;
+
     private SharedPreferences prefs;
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -118,6 +132,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopVideo();
         exec.shutdownNow();
     }
 
@@ -173,7 +188,16 @@ public class MainActivity extends Activity {
         if (items.isEmpty() && hasMediaPermission() && message != null
                 && message.getVisibility() == View.VISIBLE && binned.isEmpty()) {
             loadMedia();
+        } else if (card != null && card.getVisibility() == View.VISIBLE
+                && index < items.size() && items.get(index).video && player == null) {
+            startVideo(items.get(index).uri);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopVideo();
     }
 
     // ---------------------------------------------------------------- loading
@@ -241,6 +265,7 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- showing cards
 
     private void showCurrent() {
+        stopVideo();
         updateStatus();
         resetCard();
         if (index >= items.size()) {
@@ -267,6 +292,8 @@ public class MainActivity extends Activity {
                 + "  ·  " + Formatter.formatShortFileSize(this, it.size)
                 + "\nTap to open");
         image.setImageBitmap(null);
+        muteBtn.setVisibility(it.video ? View.VISIBLE : View.GONE);
+        if (it.video) startVideo(it.uri);
 
         final int token = ++loadToken;
         final Uri uri = it.uri;
@@ -317,6 +344,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMessage(String text, String buttonText, View.OnClickListener onClick) {
+        stopVideo();
         card.setVisibility(View.GONE);
         message.setVisibility(View.VISIBLE);
         message.setText(text);
@@ -334,6 +362,9 @@ public class MainActivity extends Activity {
     private void fling(boolean keep) {
         if (animating || index >= items.size()) return;
         animating = true;
+        if (player != null) {
+            try { player.pause(); } catch (Exception ignored) { }
+        }
         stamp.setText(keep ? "KEEP" : "BIN");
         stamp.setTextColor(keep ? GREEN : RED);
         stamp.setAlpha(1f);
@@ -574,6 +605,38 @@ public class MainActivity extends Activity {
         card.addView(image, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        videoView = new TextureView(this);
+        videoView.setAlpha(0f); // shown once the first frame is drawn
+        videoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+                videoSurface = new Surface(st);
+                if (pendingVideo != null) {
+                    Uri u = pendingVideo;
+                    pendingVideo = null;
+                    startVideo(u);
+                }
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {
+                if (player != null) fitVideo(player.getVideoWidth(), player.getVideoHeight());
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                stopVideo();
+                if (videoSurface != null) videoSurface.release();
+                videoSurface = null;
+                return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture st) { }
+        });
+        card.addView(videoView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         info = new TextView(this);
         info.setTextColor(Color.WHITE);
         info.setTextSize(14);
@@ -581,6 +644,25 @@ public class MainActivity extends Activity {
         info.setBackgroundColor(Color.argb(150, 0, 0, 0));
         card.addView(info, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        muteBtn = new TextView(this);
+        muteBtn.setText("🔇");
+        muteBtn.setTextSize(20);
+        muteBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        muteBtn.setBackground(rounded(Color.argb(170, 0, 0, 0), 18));
+        muteBtn.setVisibility(View.GONE);
+        muteBtn.setOnClickListener(v -> {
+            muted = !muted;
+            muteBtn.setText(muted ? "🔇" : "🔊");
+            if (player != null) {
+                float vol = muted ? 0f : 1f;
+                try { player.setVolume(vol, vol); } catch (Exception ignored) { }
+            }
+        });
+        FrameLayout.LayoutParams muteLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        muteLp.setMargins(dp(12), dp(12), dp(12), dp(12));
+        card.addView(muteBtn, muteLp);
 
         badge = new TextView(this);
         badge.setTextColor(Color.WHITE);
@@ -695,6 +777,67 @@ public class MainActivity extends Activity {
     private void springBack(View v) {
         v.animate().translationX(0).rotation(0).setDuration(160).start();
         stamp.animate().alpha(0f).setDuration(160).start();
+    }
+
+    // ---------------------------------------------------------------- video
+
+    private void startVideo(Uri uri) {
+        stopVideo();
+        if (videoSurface == null) {
+            pendingVideo = uri; // surface not ready yet; start when it is
+            return;
+        }
+        final int token = ++videoToken;
+        MediaPlayer mp = new MediaPlayer();
+        player = mp;
+        try {
+            mp.setDataSource(this, uri);
+            mp.setSurface(videoSurface);
+            mp.setLooping(true);
+            float vol = muted ? 0f : 1f;
+            mp.setVolume(vol, vol);
+            mp.setOnPreparedListener(p -> {
+                if (token != videoToken || player != p) return;
+                fitVideo(p.getVideoWidth(), p.getVideoHeight());
+                p.start();
+            });
+            mp.setOnVideoSizeChangedListener((p, w, h) -> {
+                if (token == videoToken) fitVideo(w, h);
+            });
+            mp.setOnInfoListener((p, what, extra) -> {
+                if (token == videoToken && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                    videoView.setAlpha(1f);
+                }
+                return false;
+            });
+            mp.setOnErrorListener((p, what, extra) -> {
+                if (token == videoToken) stopVideo();
+                return true;
+            });
+            mp.prepareAsync();
+        } catch (Exception e) {
+            stopVideo();
+        }
+    }
+
+    private void stopVideo() {
+        videoToken++;
+        pendingVideo = null;
+        if (player != null) {
+            try { player.release(); } catch (Exception ignored) { }
+            player = null;
+        }
+        if (videoView != null) videoView.setAlpha(0f);
+    }
+
+    /** Letterbox the video inside the card (TextureView stretches by default). */
+    private void fitVideo(int vw, int vh) {
+        int w = videoView.getWidth(), h = videoView.getHeight();
+        if (vw <= 0 || vh <= 0 || w <= 0 || h <= 0) return;
+        float scale = Math.min((float) w / vw, (float) h / vh);
+        Matrix m = new Matrix();
+        m.setScale(vw * scale / w, vh * scale / h, w / 2f, h / 2f);
+        videoView.setTransform(m);
     }
 
     private static String formatDuration(long ms) {
